@@ -652,6 +652,7 @@ build_compositor_config (PhocTestClientIface *iface)
 void
 phoc_test_client_run (int timeout, PhocTestClientIface *iface, gpointer data)
 {
+  guint timeout_id;
   PhocConfig *config;
   struct task_data td = { .data = data };
   g_autoptr (PhocServer) server = phoc_server_get_default ();
@@ -676,8 +677,9 @@ phoc_test_client_run (int timeout, PhocTestClientIface *iface, gpointer data)
   }
   g_task_set_task_data (wl_client_task, &td, NULL);
   g_task_run_in_thread (wl_client_task, wl_client_run);
-  g_timeout_add_seconds_once (timeout, on_timer_expired, NULL);
+  timeout_id = g_timeout_add_seconds_once (timeout, on_timer_expired, NULL);
   g_main_loop_run (loop);
+  g_source_remove (timeout_id);
 }
 
 
