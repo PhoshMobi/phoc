@@ -9,6 +9,43 @@
 
 #include "testlib.h"
 
+typedef struct {
+  PhocTestXdgToplevelSurface *xs;
+  enum zxdg_toplevel_decoration_v1_mode mode;
+} DecoTestData;
+
+
+static void
+decoration_handle_configure (void                               *data,
+                             struct zxdg_toplevel_decoration_v1 *decoration,
+                             uint32_t                            mode)
+{
+  DecoTestData *test = data;
+
+  test->mode = mode;
+  /* The mode applies with the xdg_surface.configure that follows */
+  test->xs->configured = FALSE;
+}
+
+
+static const struct zxdg_toplevel_decoration_v1_listener decoration_listener = {
+  .configure = decoration_handle_configure,
+};
+
+
+static void
+set_mode (PhocTestClientGlobals                *globals,
+          struct zxdg_toplevel_decoration_v1   *decoration,
+          DecoTestData                         *test,
+          enum zxdg_toplevel_decoration_v1_mode mode)
+{
+  zxdg_toplevel_decoration_v1_set_mode (decoration, mode);
+
+  /* The compositor uses the new mode once we acked the configure event and committed */
+  while (test->mode != mode || !test->xs->configured)
+    g_assert_cmpint (wl_display_dispatch (globals->display), !=, -1);
+}
+
 
 static gboolean
 test_client_xdg_decoration_server_side (PhocTestClientGlobals *globals, gpointer data)
@@ -16,26 +53,25 @@ test_client_xdg_decoration_server_side (PhocTestClientGlobals *globals, gpointer
   PhocTestXdgToplevelSurface *xs;
   guint32 color = PHOC_TEST_OPAQUE | PHOC_TEST_GREEN;
   struct zxdg_toplevel_decoration_v1 *toplevel_decoration;
+  DecoTestData test = { 0 };
 
   xs = phoc_test_xdg_toplevel_new (globals, 0, 0, "server-side-decoration");
   g_assert_nonnull (xs);
 
   toplevel_decoration = zxdg_decoration_manager_v1_get_toplevel_decoration (
     globals->decoration_manager, xs->xdg_toplevel);
+  test.xs = xs;
+  zxdg_toplevel_decoration_v1_add_listener (toplevel_decoration, &decoration_listener, &test);
 
   /* As per protocol we need to set decoration before attaching a buffer */
-  zxdg_toplevel_decoration_v1_set_mode (toplevel_decoration,
-                                        ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
-  wl_display_dispatch (globals->display);
+  set_mode (globals, toplevel_decoration, &test, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 
   phoc_test_xdg_update_buffer (globals, xs, color);
   wl_display_flush (globals->display);
 
   phoc_assert_screenshot (globals, "test-xdg-decoration-server-side-1.png");
 
-  zxdg_toplevel_decoration_v1_set_mode (toplevel_decoration,
-                                        ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
-  wl_display_dispatch (globals->display);
+  set_mode (globals, toplevel_decoration, &test, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
   phoc_test_xdg_update_buffer (globals, xs, color);
 
   phoc_assert_screenshot (globals, "test-xdg-decoration-client-side-1.png");
